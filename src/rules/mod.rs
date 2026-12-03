@@ -72,7 +72,7 @@ use crate::parser::{parse_rule_list, parse_style_block, DefaultAtRule, DefaultAt
 use crate::prefixes::Feature;
 use crate::printer::Printer;
 use crate::rules::keyframes::KeyframesName;
-use crate::selector::{is_compatible, is_equivalent, Component, Selector, SelectorList};
+use crate::selector::{contains_pseudo_element, is_compatible, is_equivalent, Component, Selector, SelectorList};
 use crate::stylesheet::ParserOptions;
 use crate::targets::{should_compile, TargetsWithSupportsScope};
 use crate::traits::{AtRuleParser, ToCss};
@@ -748,7 +748,7 @@ impl<'i, T: Clone> CssRuleList<'i, T> {
             // In addition, :is() takes the highest specificity of its arguments, so if the selectors
             // have different weights, we need to split them into separate rules as well.
             if context.targets.current.is_compatible(crate::compat::Feature::IsSelector)
-              && !style.selectors.0.iter().any(|selector| selector.has_pseudo_element())
+              && !style.selectors.0.iter().any(|selector| contains_pseudo_element(selector))
               && style.selectors.0.iter().map(|selector| selector.specificity()).all_equal()
             {
               style.selectors =

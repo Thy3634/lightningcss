@@ -4,7 +4,7 @@ use crate::compat::Feature;
 use crate::error::{ParserError, PrinterError, SelectorError};
 use crate::parser::ParserFlags;
 use crate::printer::Printer;
-use crate::properties::custom::TokenList;
+use crate::properties::custom::{Token as ValueToken, TokenList, TokenOrValue};
 use crate::rules::StyleContext;
 use crate::stylesheet::{ParserOptions, PrinterOptions};
 use crate::targets::{should_compile, Targets};
@@ -2034,6 +2034,51 @@ pub(crate) fn is_compatible(selectors: &[Selector], targets: Targets) -> bool {
   }
 
   true
+}
+
+/// Returns whether the selector contains a pseudo-element anywhere, including pseudo-elements
+/// hidden inside non-standard functional pseudo-classes.
+///
+/// `Selector::has_pseudo_element` only tracks pseudo-elements that appear at the top level of
+/// the compound selector. A selector such as `:deep(input::-webkit-search-cancel-button)` is
+/// therefore reported as having none: the pseudo-element lives in the arguments of an unknown
+/// functional pseudo-class, which is kept verbatim as a token list. Wrapping such a selector in
+/// `:is()` produces invalid CSS, because `:is()` does not accept pseudo-elements.
+pub(crate) fn contains_pseudo_element(selector: &Selector) -> bool {
+  if selector.has_pseudo_element() {
+    return true;
+  }
+
+  selector.iter_raw_match_order().any(|component| match component {
+    Component::NonTSPseudoClass(pseudo) => match pseudo {
+      PseudoClass::CustomFunction { arguments, .. } => tokens_contain_pseudo_element(&arguments.0),
+      PseudoClass::Global { selector } | PseudoClass::Local { selector } => contains_pseudo_element(selector),
+      _ => false,
+    },
+    _ => false,
+  })
+}
+
+/// Returns whether a token list contains pseudo-element syntax.
+fn tokens_contain_pseudo_element(tokens: &[TokenOrValue]) -> bool {
+  for (i, token) in tokens.iter().enumerate() {
+    if !matches!(token, TokenOrValue::Token(ValueToken::Colon)) {
+      continue;
+    }
+
+    match tokens.get(i + 1) {
+      // `::foo` is always a pseudo-element.
+      Some(TokenOrValue::Token(ValueToken::Colon)) => return true,
+      // The legacy single colon syntax is only valid for the four pseudo-elements below.
+      Some(TokenOrValue::Token(ValueToken::Ident(name))) => match_ignore_ascii_case! { name,
+        "before" | "after" | "first-line" | "first-letter" => return true,
+        _ => {}
+      },
+      _ => {}
+    }
+  }
+
+  false
 }
 
 /// Returns whether two selector lists are equivalent, i.e. the same minus any vendor prefix differences.
